@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>舒尔特方格 - 专业版</title>
+    <style>
+        :root {
+            --primary-color: #26a69a;
+            --danger-color: #ef5350;
+            --bg-color: #f5f7fa;
+            --text-color: #333;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: var(--bg-color);
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            color: var(--text-color);
+            padding-bottom: 40px;
+        }
+        .header { margin: 20px 0 10px; text-align: center; }
+        .controls {
+            display: flex; gap: 10px; margin-bottom: 15px; justify-content: center;
+        }
+        select, button {
+            padding: 10px 12px; border-radius: 8px; border: 1px solid #ccc; font-size: 14px;
+        }
+        .btn-start { background-color: var(--primary-color); color: white; border: none; font-weight: bold; }
+        .btn-clear { background-color: white; color: var(--danger-color); border: 1px solid var(--danger-color); }
+        
+        .info {
+            display: flex; gap: 15px; font-size: 1rem; margin-bottom: 15px; padding: 10px 20px;
+            background: white; border-radius: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+        }
+        .info b { color: var(--primary-color); }
+        .info b.error { color: var(--danger-color); }
+
+        #grid {
+            display: grid; gap: 8px; width: 92vw; max-width: 400px; aspect-ratio: 1 / 1; margin-bottom: 25px;
+        }
+        .cell {
+            background: white; border-radius: 10px; display: flex; align-items: center;
+            justify-content: center; font-size: 22px; font-weight: 600;
+            box-shadow: 0 3px 6px rgba(0,0,0,0.08); transition: all 0.1s;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .cell.correct { background-color: var(--primary-color); color: white; }
+        .cell.wrong { animation: shake 0.3s; background-color: #ffcdd2; }
+
+        .history-container {
+            width: 92vw; max-width: 400px; background: white; border-radius: 12px; padding: 15px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+        }
+        .history-header {
+            display: flex; justify-content: space-between; align-items: center;
+            margin-bottom: 10px; border-bottom: 1px solid #eee; padding-bottom: 8px;
+        }
+        .history-list { list-style: none; padding: 0; margin: 0; max-height: 250px; overflow-y: auto; }
+        .history-item {
+            display: grid; grid-template-columns: 1.2fr 1.2fr 1fr 1.5fr;
+            padding: 10px 0; border-bottom: 1px dashed #eee; font-size: 13px; text-align: center;
+        }
+        .history-item.title { font-weight: bold; color: #666; border-bottom: 1px solid #eee; }
+        .history-item.latest { color: var(--primary-color); font-weight: bold; background-color: #e0f2f1; }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-5px); }
+            75% { transform: translateX(5px); }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h2>舒尔特方格注意力训练</h2>
+    </div>
+
+    <div class="controls">
+        <select id="gridSize">
+            <option value="3">3x3</option>
+            <option value="4">4x4</option>
+            <option value="5" selected>5x5</option>
+            <option value="6">6x6</option>
+        </select>
+        <button class="btn-start" onclick="initGrid()">生成</button>
+        <button class="btn-clear" onclick="clearAll()">重置</button>
+    </div>
+
+    <div class="info">
+        <span>⏱ <b id="timer">0.00</b>s</span>
+        <span>🎯 目标: <b id="nextNum">1</b></span>
+        <span>❌ 点错: <b id="wrongCount" class="error">0</b></span>
+    </div>
+
+    <div id="grid"></div>
+
+    <div class="history-container">
+        <div class="history-header">
+            <strong>历史成绩</strong>
+            <span style="font-size: 12px; color: #999;" onclick="clearHistory()">清空记录</span>
+        </div>
+        <div class="history-item title">
+            <span>难度</span><span>用时</span><span>点错</span><span>时间</span>
+        </div>
+        <ul class="history-list" id="historyList"></ul>
+    </div>
+
+    <script>
+        let currentCount = 1;
+        let wrongCount = 0;
+        let startTime;
+        let timerInterval;
+        let isGaming = false;
+        let timerStarted = false;
+        let scores = JSON.parse(localStorage.getItem('schulte_scores_v2') || '[]');
+
+        const gridEl = document.getElementById('grid');
+        const timerEl = document.getElementById('timer');
+        const nextNumEl = document.getElementById('nextNum');
+        const wrongEl = document.getElementById('wrongCount');
+        const historyListEl = document.getElementById('historyList');
+
+        renderHistory();
+
+        function initGrid() {
+            stopTimer();
+            currentCount = 1;
+            wrongCount = 0;
+            timerStarted = false;
+            nextNumEl.innerText = "1";
+            timerEl.innerText = "0.00";
+            wrongEl.innerText = "0";
+            
+            const size = parseInt(document.getElementById('gridSize').value);
+            const total = size * size;
+            let nums = Array.from({length: total}, (_, i) => i + 1).sort(() => Math.random() - 0.5);
+
+            gridEl.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
+            gridEl.innerHTML = '';
+            
+            nums.forEach(num => {
+                const cell = document.createElement('div');
+                cell.className = 'cell';
+                cell.innerText = num;
+                cell.onclick = () => handleTap(num, cell);
+                gridEl.appendChild(cell);
+            });
+            isGaming = true;
+        }
+
+        function handleTap(num, element) {
+            if (!isGaming) return;
+
+            // 第一次正确点击数字1时启动计时
+            if (num === 1 && !timerStarted) {
+                timerStarted = true;
+                startTime = Date.now();
+                timerInterval = setInterval(() => {
+                    timerEl.innerText = ((Date.now() - startTime) / 1000).toFixed(2);
+                }, 50);
+            }
+
+            if (num === currentCount) {
+                element.classList.add('correct');
+                currentCount++;
+                const size = parseInt(document.getElementById('gridSize').value);
+                if (currentCount > size * size) {
+                    endGame(size);
+                } else {
+                    nextNumEl.innerText = currentCount;
+                }
+            } else {
+                // 点错了
+                wrongCount++;
+                wrongEl.innerText = wrongCount;
+                element.classList.add('wrong');
+                setTimeout(() => element.classList.remove('wrong'), 300);
+            }
+        }
+
+        function endGame(size) {
+            isGaming = false;
+            stopTimer();
+            const record = {
+                time: timerEl.innerText,
+                wrong: wrongCount,
+                mode: `${size}x${size}`,
+                date: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})
+            };
+            
+            scores.unshift(record);
+            if (scores.length > 30) scores.pop();
+            localStorage.setItem('schulte_scores_v2', JSON.stringify(scores));
+            renderHistory(true);
+        }
+
+        function stopTimer() { clearInterval(timerInterval); }
+
+        function renderHistory(highlightFirst = false) {
+            historyListEl.innerHTML = scores.map((s, index) => `
+                <li class="history-item ${highlightFirst && index === 0 ? 'latest' : ''}">
+                    <span>${s.mode}</span>
+                    <span>${s.time}s</span>
+                    <span style="color:${s.wrong > 0 ? '#ef5350':'#26a69a'}">${s.wrong}次</span>
+                    <span style="color: #999;">${s.date}</span>
+                </li>
+            `).join('');
+        }
+
+        function clearHistory() {
+            if (confirm('确定清空记录吗？')) {
+                scores = [];
+                localStorage.removeItem('schulte_scores_v2');
+                renderHistory();
+            }
+        }
+
+        function clearAll() {
+            stopTimer();
+            isGaming = false;
+            timerStarted = false;
+            gridEl.innerHTML = '';
+            timerEl.innerText = "0.00";
+            nextNumEl.innerText = "1";
+            wrongEl.innerText = "0";
+        }
+    </script>
+</body>
+</html>
